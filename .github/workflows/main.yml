@@ -1,0 +1,165 @@
+name: Bot Soporte Relevo Continuo
+
+on:
+  workflow_dispatch:
+    inputs:
+      discord_token:
+        description: 'Tu Token de Usuario de Discord'
+        required: true
+        type: string
+      canal_id:
+        description: 'ID del Canal de Discord'
+        required: true
+        type: string
+      mensaje_custom:
+        description: 'Mensaje personalizado a enviar'
+        required: false
+        default: 'soporte activo'
+        type: string
+      runner_count:
+        description: 'Número de runner actual (1 a 4)'
+        required: false
+        default: '1'
+
+jobs:
+  soporte-relevo:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Instalar dependencias
+        run: npm install discord.js-selfbot-v13
+
+      - name: 2. Bucle de soporte con Intervalo Ondulado (10.3s - 16.5s) + Firma + Relevo 5:01:03
+        env:
+          DISCORD_TOKEN: ${{ github.event.inputs.discord_token }}
+          CANAL_ID: ${{ github.event.inputs.canal_id }}
+          MENSAJE_CUSTOM: ${{ github.event.inputs.mensaje_custom || 'soporte activo' }}
+          RUNNER_ACTUAL: ${{ github.event.inputs.runner_count || '1' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          node -e '
+          const { Client } = require("discord.js-selfbot-v13");
+          const { execSync } = require("child_process");
+
+          const client = new Client({ ws: { properties: { $os: "Windows", $browser: "Discord Client", $device: "Desktop" } } });
+
+          // Límite exacto de clonación: 5 horas, 1 minuto y 3 segundos
+          const TIEMPO_CLONACION_MS = (5 * 3600 + 1 * 60 + 3) * 1000;
+          const tiempoInicio = Date.now();
+
+          let contadorMensajes = 0;
+          let yaClono = false;
+          const runnerNum = parseInt(process.env.RUNNER_ACTUAL) || 1;
+          const textoBase = process.env.MENSAJE_CUSTOM;
+
+          // VARIABLES DE CONTROL DE INTERVALO ESCALONADO
+          let delayActual = 10.3;
+          const DELAY_MIN = 10.3;
+          const DELAY_MAX = 16.5;
+          const PASO = 0.6; // Lo que sube o baja en cada mensaje
+          let subiendo = true;
+
+          function calcularProximoDelay() {
+            const delayAUsar = parseFloat(delayActual.toFixed(1));
+
+            // Actualizar para el siguiente mensaje (Subida / Bajada)
+            if (subiendo) {
+              delayActual += PASO;
+              if (delayActual >= DELAY_MAX) {
+                delayActual = DELAY_MAX;
+                subiendo = false; // Llega al pico y empieza a bajar
+              }
+            } else {
+              delayActual -= PASO;
+              if (delayActual <= DELAY_MIN) {
+                delayActual = DELAY_MIN;
+                subiendo = true; // Llega al fondo y empieza a subir
+              }
+            }
+
+            return delayAUsar;
+          }
+
+          function generarFirmaAleatoria() {
+            const num = Math.floor(Math.random() * 900) + 100;
+            return `[${num}]`;
+          }
+
+          async function clonarSiguienteRunner() {
+            if (yaClono) return;
+            yaClono = true;
+
+            if (runnerNum < 4) {
+              const siguienteRunner = runnerNum + 1;
+              console.log(`\n⏰ [5:01:03 ALCANZADO] Levantando Runner #${siguienteRunner}...`);
+              
+              try {
+                const bodyJson = JSON.stringify({
+                  ref: "main",
+                  inputs: {
+                    discord_token: process.env.DISCORD_TOKEN,
+                    canal_id: process.env.CANAL_ID,
+                    mensaje_custom: textoBase,
+                    runner_count: String(siguienteRunner)
+                  }
+                });
+
+                const cmd = `curl -X POST -H "Authorization: token ${process.env.GITHUB_TOKEN}" \
+                  -H "Accept: application/vnd.github.v3+json" \
+                  -H "Content-Type: application/json" \
+                  https://api.github.com/repos/${process.env.REPO_NAME}/actions/workflows/bot.yml/dispatches \
+                  -d '${bodyJson}'`;
+                
+                execSync(cmd);
+                console.log(`✅ [RELEVO ÉXITOSO] Runner #${siguienteRunner} activado correctamente.`);
+              } catch (e) {
+                console.error("❌ Error al auto-clonar el runner:", e.message);
+              }
+            } else {
+              console.log("\n🏁 [RUNNER 4 ALCANZADO] Fin de la cadena de 4 runners. Entrando en etapa final.");
+            }
+          }
+
+          client.on("ready", async () => {
+            console.log(`🚀 [RUNNER #${runnerNum} ACTIVO] Mensaje: "${textoBase}" | Modo Intervalo Ondulado (10.3s ➔ 16.5s)`);
+
+            const canal = await client.channels.fetch(process.env.CANAL_ID).catch(() => null);
+            if (!canal) {
+              console.error("❌ No se pudo encontrar el canal. Revisa la ID enviada.");
+              process.exit(1);
+            }
+
+            while (true) {
+              // 1. Verificar relevo a las 5:01:03
+              if (Date.now() - tiempoInicio >= TIEMPO_CLONACION_MS && !yaClono) {
+                await clonarSiguienteRunner();
+              }
+
+              // 2. Anti-Spam: Pausa de 1 minuto cada 100 mensajes enviados
+              if (contadorMensajes > 0 && contadorMensajes % 100 === 0) {
+                console.log(`\n🛑 [CONTROL DE TRÁFICO] 100 mensajes enviados. Pausando 1 minuto...`);
+                await new Promise(r => setTimeout(r, 60000));
+                console.log(`▶️ [REANUDANDO] Continuando envíos en el mismo punto del intervalo...\n`);
+              }
+
+              // 3. Envío con delay escalonado y firma aleatoria
+              try {
+                const delaySec = calcularProximoDelay();
+                await new Promise(r => setTimeout(r, delaySec * 1000));
+
+                const mensajeFinal = `${textoBase} ${generarFirmaAleatoria()}`;
+                await canal.send(mensajeFinal);
+                
+                contadorMensajes++;
+                console.log(`[Runner #${runnerNum} | Msg #${contadorMensajes}] Enviado: "${mensajeFinal}" (${delaySec}s delay)`);
+              } catch (err) {
+                console.error("⚠️ Error en envío:", err.message);
+                await new Promise(r => setTimeout(r, 5000));
+              }
+            }
+          });
+
+          client.login(process.env.DISCORD_TOKEN);
+          '
+          
