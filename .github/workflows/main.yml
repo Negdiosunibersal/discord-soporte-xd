@@ -1,4 +1,4 @@
-name: Bot Soporte Relevo Continuo
+name: Lorda Relevo Continuo
 
 on:
   workflow_dispatch:
@@ -29,7 +29,7 @@ jobs:
       - name: 1. Instalar dependencias
         run: npm install discord.js-selfbot-v13
 
-      - name: 2. Bucle de soporte con Intervalo Ondulado (10.3s - 16.5s) + Firma + Relevo 5:01:03
+      - name: 2. Bucle de soporte con Relevo Corregido + Firma [128-ID-aEuwk] EMOJI
         env:
           DISCORD_TOKEN: ${{ github.event.inputs.discord_token }}
           CANAL_ID: ${{ github.event.inputs.canal_id }}
@@ -44,8 +44,8 @@ jobs:
 
           const client = new Client({ ws: { properties: { $os: "Windows", $browser: "Discord Client", $device: "Desktop" } } });
 
-          // Límite exacto de clonación: 5 horas, 1 minuto y 3 segundos
-          const TIEMPO_CLONACION_MS = (5 * 3600 + 1 * 60 + 3) * 1000;
+          // Límite seguro de auto-clonación: 4 Horas y 55 Minutos (en milisegundos)
+          const TIEMPO_CLONACION_MS = (4 * 3600 + 55 * 60) * 1000;
           const tiempoInicio = Date.now();
 
           let contadorMensajes = 0;
@@ -53,37 +53,51 @@ jobs:
           const runnerNum = parseInt(process.env.RUNNER_ACTUAL) || 1;
           const textoBase = process.env.MENSAJE_CUSTOM;
 
-          // VARIABLES DE CONTROL DE INTERVALO ESCALONADO
+          // EMOJIS PERMITIDOS
+          const EMOJIS = ["😈", "🤑", "🍌", "🤣"];
+
+          // CONTROL DE INTERVALO ESCALONADO (10.3s ➔ 16.5s)
           let delayActual = 10.3;
           const DELAY_MIN = 10.3;
           const DELAY_MAX = 16.5;
-          const PASO = 0.6; // Lo que sube o baja en cada mensaje
+          const PASO = 0.6;
           let subiendo = true;
 
           function calcularProximoDelay() {
             const delayAUsar = parseFloat(delayActual.toFixed(1));
 
-            // Actualizar para el siguiente mensaje (Subida / Bajada)
             if (subiendo) {
               delayActual += PASO;
               if (delayActual >= DELAY_MAX) {
                 delayActual = DELAY_MAX;
-                subiendo = false; // Llega al pico y empieza a bajar
+                subiendo = false;
               }
             } else {
               delayActual -= PASO;
               if (delayActual <= DELAY_MIN) {
                 delayActual = DELAY_MIN;
-                subiendo = true; // Llega al fondo y empieza a subir
+                subiendo = true;
               }
             }
 
             return delayAUsar;
           }
 
-          function generarFirmaAleatoria() {
-            const num = Math.floor(Math.random() * 900) + 100;
-            return `[${num}]`;
+          // Genera la firma con formato exacto: [128-ID-aEuwk] 😂
+          function generarFirmaEspecial() {
+            const num = Math.floor(Math.random() * 900) + 100; // Ej: 128
+            
+            // Genera ID aleatoria de 5 letras (ej: aEuwk)
+            const caracteres = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            let idRandom = "";
+            for (let i = 0; i < 5; i++) {
+              idRandom += caracteres.charAt(Math.floor(Math.random() * caracteres.length));
+            }
+
+            // Selecciona un emoji al azar de la lista
+            const emojiRandom = EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
+
+            return `[${num}-ID-${idRandom}] ${emojiRandom}`;
           }
 
           async function clonarSiguienteRunner() {
@@ -92,7 +106,7 @@ jobs:
 
             if (runnerNum < 4) {
               const siguienteRunner = runnerNum + 1;
-              console.log(`\n⏰ [5:01:03 ALCANZADO] Levantando Runner #${siguienteRunner}...`);
+              console.log(`\n⏰ [TIEMPO LÍMITE 4:55:00 ALCANZADO] Auto-clonando Runner #${siguienteRunner}...`);
               
               try {
                 const bodyJson = JSON.stringify({
@@ -121,8 +135,15 @@ jobs:
             }
           }
 
+          // CRONÓMETRO DE FONDO INDEPENDIENTE PARA ASEGURAR EL CLONADO
+          setInterval(async () => {
+            if (Date.now() - tiempoInicio >= TIEMPO_CLONACION_MS && !yaClono) {
+              await clonarSiguienteRunner();
+            }
+          }, 10000); // Revisa cada 10 segundos sin importar lo que pase con los mensajes
+
           client.on("ready", async () => {
-            console.log(`🚀 [RUNNER #${runnerNum} ACTIVO] Mensaje: "${textoBase}" | Modo Intervalo Ondulado (10.3s ➔ 16.5s)`);
+            console.log(`🚀 [RUNNER #${runnerNum} ACTIVO] Configurado con Relevo Seguro a las 4:55h`);
 
             const canal = await client.channels.fetch(process.env.CANAL_ID).catch(() => null);
             if (!canal) {
@@ -131,24 +152,19 @@ jobs:
             }
 
             while (true) {
-              // 1. Verificar relevo a las 5:01:03
-              if (Date.now() - tiempoInicio >= TIEMPO_CLONACION_MS && !yaClono) {
-                await clonarSiguienteRunner();
-              }
-
-              // 2. Anti-Spam: Pausa de 1 minuto cada 100 mensajes enviados
+              // Anti-Spam: Pausa de 1 minuto cada 100 mensajes
               if (contadorMensajes > 0 && contadorMensajes % 100 === 0) {
-                console.log(`\n🛑 [CONTROL DE TRÁFICO] 100 mensajes enviados. Pausando 1 minuto...`);
+                console.log(`\n🛑 [CONTROL DE TRÁFICO] 100 mensajes alcanzados. Pausando 1 minuto...`);
                 await new Promise(r => setTimeout(r, 60000));
-                console.log(`▶️ [REANUDANDO] Continuando envíos en el mismo punto del intervalo...\n`);
+                console.log(`▶️ [REANUDANDO] Continuando envíos...\n`);
               }
 
-              // 3. Envío con delay escalonado y firma aleatoria
+              // Envío con Firma Pro y Delay Ondulado
               try {
                 const delaySec = calcularProximoDelay();
                 await new Promise(r => setTimeout(r, delaySec * 1000));
 
-                const mensajeFinal = `${textoBase} ${generarFirmaAleatoria()}`;
+                const mensajeFinal = `${textoBase} ${generarFirmaEspecial()}`;
                 await canal.send(mensajeFinal);
                 
                 contadorMensajes++;
